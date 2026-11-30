@@ -14,9 +14,18 @@ final class PlanView
     /**
      * @return list<string>
      */
-    public static function draw(ShopState $state, int $width, int $height, bool $focused = false): array
+    public static function draw(ShopState $state, int $width, int $height): array
     {
-        $inner = $width - 4;
+        return Draw::box(self::lines($state, $width - 4, $height - 2), $width, height: $height);
+    }
+
+    /**
+     * The plan without its box, at this inner width and height.
+     *
+     * @return list<string>
+     */
+    public static function lines(ShopState $state, int $inner, int $height): array
+    {
         [$errors, $plan] = $state->plan();
         $steps = $plan->steps ?? [];
         $lines = [
@@ -44,11 +53,11 @@ final class PlanView
             }
         }
 
-        if (\count($lines) > $height - 2) {
-            $lines = [...\array_slice($lines, 0, $height - 3), Draw::fg('↓ more: widen the terminal', Draw::GRAY)];
+        if (\count($lines) > $height) {
+            $lines = [...\array_slice($lines, 0, $height - 1), Draw::fg('↓ more: widen the terminal', Draw::GRAY)];
         }
 
-        return Draw::box($lines, $width, $focused ? Draw::ACCENT : Draw::BORDER, height: $height);
+        return $lines;
     }
 
     /**

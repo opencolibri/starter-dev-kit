@@ -34,11 +34,6 @@ final class Draw
         return "\e[1m{$text}\e[22m";
     }
 
-    public static function underline(string $text): string
-    {
-        return "\e[4m{$text}\e[24m";
-    }
-
     public static function badge(string $text, int $background, int $foreground = 16): string
     {
         return "\e[48;5;{$background}m\e[38;5;{$foreground}m\e[1m {$text} \e[22m\e[39m\e[49m";
@@ -54,6 +49,18 @@ final class Draw
         }
 
         return AnsiUtils::truncateToWidth($text, $width, '…', true);
+    }
+
+    /**
+     * The text cut to this width, not padded.
+     */
+    public static function cut(string $text, int $width): string
+    {
+        if ($width <= 0) {
+            return '';
+        }
+
+        return AnsiUtils::truncateToWidth($text, $width, '…');
     }
 
     /**
@@ -89,10 +96,11 @@ final class Draw
      * A rounded box around the lines, the inner width being the width minus the border and a space on each side.
      *
      * @param list<string> $lines
+     * @param string       $title shown in the top border
      *
      * @return list<string>
      */
-    public static function box(array $lines, int $width, int $border = self::BORDER, bool $focused = false, ?int $height = null, bool $padded = true): array
+    public static function box(array $lines, int $width, int $border = self::BORDER, bool $focused = false, ?int $height = null, bool $padded = true, string $title = ''): array
     {
         $inner = $width - ($padded ? 4 : 2);
 
@@ -102,10 +110,18 @@ final class Draw
 
         // The focus is a heavy border, the background staying the one of the terminal.
         [$top, $side, $bottom] = $focused ? ['┏━┓', '┃', '┗━┛'] : ['╭─╮', '│', '╰─╯'];
-        $edge = static fn(string $corners): string => self::fg(mb_substr($corners, 0, 1) . str_repeat(mb_substr($corners, 1, 1), max(0, $width - 2)) . mb_substr($corners, 2, 1), $border);
+        $edge = static fn(string $corners, string $title = ''): string => self::fg(mb_substr($corners, 0, 1) . ('' === $title ? '' : mb_substr($corners, 1, 1)), $border)
+            . $title
+            . self::fg(str_repeat(mb_substr($corners, 1, 1), max(0, $width - 2 - ('' === $title ? 0 : 1 + AnsiUtils::visibleWidth($title)))) . mb_substr($corners, 2, 1), $border);
+
+        if ('' !== $title) {
+            $title = ' ' . self::cut($title, max(0, $width - 6)) . ' ';
+            $title = self::bold($focused ? self::fg($title, self::ACCENT) : $title);
+        }
+
         $side = self::fg($side, $border);
         $space = $padded ? ' ' : '';
-        $out = [$edge($top)];
+        $out = [$edge($top, $title)];
 
         foreach ($lines as $line) {
             $out[] = $side . $space . self::fit($line, $inner) . $space . $side;

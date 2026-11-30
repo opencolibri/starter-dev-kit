@@ -14,8 +14,8 @@ use Symfony\Component\Tui\Terminal\VirtualTerminal;
 use Symfony\Component\Tui\Tui;
 
 /**
- * The dev-kit in the terminal: an overview and a board per setting (theme, catalog, plugins), with the plan of
- * dev-kit:apply next to them, recomputed on every change.
+ * The dev-kit in the terminal: the views in a sidebar, an overview and a board per setting (theme, catalog, plugins),
+ * with the plan of dev-kit:apply next to them, recomputed on every change.
  *
  * It owns the screen, the keys and the manifest file; ShopState holds what changes, Boards and the views draw it.
  *
@@ -28,8 +28,15 @@ final class DevKitTui
 
     private const array VIEWS = ['shop' => 'Overview', 'theme' => 'Theme', 'catalog' => 'Catalog', 'plugins' => 'Plugins', 'plan' => 'Plan'];
 
+    /** The box that takes the keys: the sidebar of the views, or the view it opened. */
+    private const string FOCUS_VIEWS = 'views';
+    private const string FOCUS_CONTENT = 'content';
+
+    private const int VIEWS_MIN_WIDTH = 24;
+    private const int VIEWS_MAX_WIDTH = 40;
+
     /** Below this width, the plan is a view of its own instead of a sidebar. */
-    private const int SIDEBAR_MIN_COLUMNS = 130;
+    private const int SIDEBAR_MIN_COLUMNS = 150;
     private const int SIDEBAR_WIDTH = 42;
 
     private readonly Boards $boards;
@@ -39,6 +46,14 @@ final class DevKitTui
     private ?array $saved;
 
     private string $view = 'shop';
+
+    /** @var self::FOCUS_* */
+    private string $focus = self::FOCUS_VIEWS;
+
+    /** The view under the cursor of the sidebar, among the ones the filter keeps. */
+    private int $viewCursor = 0;
+    private string $filter = '';
+    private bool $filtering = false;
 
     /** @var array<string, array{int, int}> the column and row of the cursor of each view */
     private array $cursor = [];
@@ -152,17 +167,75 @@ final class DevKitTui
 
         $pending = $this->pending;
         $this->pending = null;
-        $views = $this->views();
-        $index = (int) array_search($this->view, $views, true);
+
+        if ($this->filtering && 'ctrl+c' !== $key) {
+            $this->typeFilter($key, $text);
+
+            return;
+        }
 
         match (true) {
             'q' === $text, 'ctrl+c' === $key => $this->quit($pending),
             's' === $text => $this->save(),
             'a' === $text => $this->apply($pending),
             'p' === $text => $this->planShown = !$this->planShown,
-            'tab' === $key => $this->view = $views[($index + 1) % \count($views)],
-            'shift+tab' === $key => $this->view = $views[($index - 1 + \count($views)) % \count($views)],
-            null !== $text && ctype_digit($text) && isset($views[(int) $text - 1]) => $this->view = $views[(int) $text - 1],
+            'tab' === $key, 'shift+tab' === $key => $this->focus = self::FOCUS_VIEWS === $this->focus ? self::FOCUS_CONTENT : self::FOCUS_VIEWS,
+            '/' === $text => [$this->focus, $this->filtering] = [self::FOCUS_VIEWS, true],
+            self::FOCUS_VIEWS === $this->focus => $this->inputViews($key, $text),
+            default => $this->inputContent($key, $text),
+        };
+    }
+
+    private function inputViews(?string $key, ?string $text): void
+    {
+        $views = $this->filteredViews();
+
+        match (true) {
+            'up' === $key, 'k' === $text => $this->viewCursor = max(0, $this->viewCursor - 1),
+            'down' === $key, 'j' === $text => $this->viewCursor = min(max(0, \count($views) - 1), $this->viewCursor + 1),
+            'home' === $key => $this->viewCursor = 0,
+            'end' === $key => $this->viewCursor = max(0, \count($views) - 1),
+            'escape' === $key => $this->filter = '',
+            'enter' === $key, 'right' === $key, 'l' === $text => isset($views[$this->viewCursor]) ? $this->open($views[$this->viewCursor]) : null,
+            default => null,
+        };
+
+        if ('escape' === $key) {
+            $this->viewCursor = (int) array_search($this->view, $this->filteredViews(), true);
+        }
+    }
+
+    private function typeFilter(?string $key, ?string $text): void
+    {
+        match (true) {
+            'escape' === $key => [$this->filter, $this->filtering] = ['', false],
+            'enter' === $key => $this->filtering = false,
+            'backspace' === $key => $this->filter = mb_substr($this->filter, 0, -1),
+            null !== $text && '' !== $text => $this->filter .= $text,
+            default => null,
+        };
+
+        $this->viewCursor = 0;
+    }
+
+    /**
+     * Opens the view and gives it the keys.
+     */
+    private function open(string $view): void
+    {
+        if (!\in_array($view, $this->filteredViews(), true)) {
+            $this->filter = '';
+        }
+
+        $this->view = $view;
+        $this->focus = self::FOCUS_CONTENT;
+        $this->viewCursor = (int) array_search($view, $this->filteredViews(), true);
+    }
+
+    private function inputContent(?string $key, ?string $text): void
+    {
+        match (true) {
+            'escape' === $key => $this->focus = self::FOCUS_VIEWS,
             'up' === $key, 'k' === $text => $this->move(0, -1),
             'down' === $key, 'j' === $text => $this->move(0, 1),
             'left' === $key, 'h' === $text => $this->move(-1, 0),
@@ -241,7 +314,7 @@ final class DevKitTui
             match ($card['action']) {
                 'edit' => $this->editing = ['key' => $card['key'], 'buffer' => $buffer = $this->state->show($card['key'], plain: true) ?: $this->state->show($card['key'], plain: true, current: true), 'cursor' => mb_strlen($buffer)],
                 'save' => $this->save(),
-                default => $this->view = $card['action'],
+                default => $this->open($card['action']),
             };
 
             return;
@@ -380,51 +453,101 @@ final class DevKitTui
     /**
      * @return list<string>
      */
+    private function filteredViews(): array
+    {
+        return array_values(array_filter($this->views(), fn(string $view): bool => str_contains(mb_strtolower(self::VIEWS[$view]), mb_strtolower($this->filter))));
+    }
+
+    private function changed(string $view): bool
+    {
+        return match ($view) {
+            'shop' => $this->state->changed('name') || $this->state->changed('locales') || $this->state->changed('locale') || $this->state->changed('currencies'),
+            'theme' => $this->state->changed('theme') || $this->state->changed('menu') || $this->state->changed('search'),
+            'catalog' => $this->state->changed('dataset'),
+            'plugins' => $this->state->changed('plugins'),
+            default => false,
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
     private function draw(int $columns, int $rows): array
     {
         $this->columns = $columns;
 
+        // The plan moves to its sidebar: the overview takes its place, the focus staying where it was.
         if ('plan' === $this->view && $this->wide()) {
-            $this->view = 'shop';
+            $focus = $this->focus;
+            $this->open('shop');
+            $this->focus = $focus;
         }
 
         $height = max(6, $rows - 6);
-        $sidebar = $this->wide() ? self::SIDEBAR_WIDTH : 0;
-        $this->mainWidth = $main = $columns - ($sidebar > 0 ? $sidebar + 1 : 0);
+        $sidebar = $this->wide() ? self::SIDEBAR_WIDTH + 1 : 0;
+        // A quarter of the width the plan leaves: the boards keep the rest.
+        $views = min(self::VIEWS_MAX_WIDTH, max(self::VIEWS_MIN_WIDTH, intdiv($columns - $sidebar, 4)));
+        $main = $columns - $sidebar - $views - 1;
+        $this->mainWidth = $inner = $main - 4;
+        $focused = self::FOCUS_CONTENT === $this->focus;
 
-        $body = match ($this->view) {
-            'shop' => OverviewView::draw($this->state, $this->file, $this->dirty(), $this->cursor['shop'][1] ?? 0, $this->editing, $main, $height),
-            'plan' => PlanView::draw($this->state, $main, $height, focused: true),
-            default => $this->boardView->draw($this->boards->for($this->view, $main), $this->view, $this->cursor[$this->view] ?? [0, 0], $main, $height),
+        $content = match ($this->view) {
+            'shop' => OverviewView::draw($this->state, $this->file, $this->dirty(), $focused ? ($this->cursor['shop'][1] ?? 0) : -1, $this->editing, $inner, $height - 2),
+            'plan' => PlanView::lines($this->state, $inner, $height - 2),
+            default => $this->boardView->draw($this->boards->for($this->view, $inner), $this->view, $focused ? ($this->cursor[$this->view] ?? [0, 0]) : [-1, -1], $inner, $height - 2),
         };
 
+        $blocks = [$this->drawViews($views, $height), Draw::box($content, $main, $focused ? Draw::ACCENT : Draw::BORDER, $focused, $height, title: self::VIEWS[$this->view])];
+        $widths = [$views, $main];
+
         if ($sidebar > 0) {
-            $body = Draw::columns([$body, PlanView::draw($this->state, $sidebar, $height)], [$main, $sidebar]);
+            $blocks[] = PlanView::draw($this->state, self::SIDEBAR_WIDTH, $height);
+            $widths[] = self::SIDEBAR_WIDTH;
         }
 
-        return [$this->header($columns), '', ...$body, '', ...$this->footer($columns)];
+        return [$this->header($columns), '', ...Draw::columns($blocks, $widths), '', ...$this->footer($columns)];
+    }
+
+    /**
+     * The sidebar: a line per view, the open one in green, a dot when the manifest changes its settings.
+     *
+     * @return list<string>
+     */
+    private function drawViews(int $width, int $height): array
+    {
+        $views = $this->filteredViews();
+        $this->viewCursor = min($this->viewCursor, max(0, \count($views) - 1));
+        $focused = self::FOCUS_VIEWS === $this->focus;
+        $inner = $width - 4;
+        $lines = [];
+
+        if ($this->filtering || '' !== $this->filter) {
+            $lines[] = Draw::fg('/ ', Draw::ACCENT) . $this->filter . ($this->filtering ? Draw::fg('▏', Draw::ACCENT) : '');
+            $lines[] = Draw::rule($inner);
+        }
+
+        foreach ($views as $index => $view) {
+            $label = $view === $this->view ? Draw::fg(self::VIEWS[$view], Draw::GREEN) : self::VIEWS[$view];
+            $item = match (true) {
+                $index === $this->viewCursor && $focused => Draw::bold(Draw::fg('▸ ', Draw::ACCENT) . $label),
+                $index === $this->viewCursor => Draw::fg('▸ ', Draw::GRAY) . $label,
+                default => '  ' . $label,
+            };
+            $lines[] = Draw::spread($item, $this->changed($view) ? Draw::fg('•', Draw::ACCENT) : '', $inner);
+        }
+
+        if ([] === $views) {
+            $lines[] = Draw::fg('No view matches.', Draw::DIM);
+        }
+
+        return Draw::box($lines, $width, $focused ? Draw::ACCENT : Draw::BORDER, $focused, $height, title: 'Views ' . Draw::fg((string) \count($views), Draw::GRAY));
     }
 
     private function header(int $width): string
     {
         $name = $this->state->show('name', plain: true) ?: $this->state->show('name', plain: true, current: true) ?: 'Local shop';
-        $left = Draw::badge('DEV-KIT', Draw::ACCENT) . '  ' . Draw::bold($name) . Draw::fg('  ·  ' . $this->file, Draw::GRAY);
-        $changes = [
-            'shop' => $this->state->changed('name') || $this->state->changed('locales') || $this->state->changed('locale') || $this->state->changed('currencies'),
-            'theme' => $this->state->changed('theme') || $this->state->changed('menu') || $this->state->changed('search'),
-            'catalog' => $this->state->changed('dataset'),
-            'plugins' => $this->state->changed('plugins'),
-            'plan' => false,
-        ];
-        $tabs = [];
 
-        foreach ($this->views() as $index => $view) {
-            $label = ($index + 1) . ' ' . self::VIEWS[$view];
-            $tab = $view === $this->view ? Draw::bold(Draw::underline($label)) : Draw::fg($label, Draw::GRAY);
-            $tabs[] = $tab . ($changes[$view] ? Draw::fg('•', Draw::ACCENT) : ' ');
-        }
-
-        return Draw::spread($left, implode('  ', $tabs), $width);
+        return Draw::fit(Draw::badge('DEV-KIT', Draw::ACCENT) . '  ' . Draw::bold($name) . Draw::fg('  ·  ' . $this->file, Draw::GRAY), $width);
     }
 
     /**
@@ -441,10 +564,12 @@ final class DevKitTui
 
         $keys = match (true) {
             null !== $this->editing => ['enter' => 'keep', 'esc' => 'cancel', '←/→' => 'cursor', 'ctrl+u' => 'clear'],
-            'shop' === $this->view => ['arrows' => 'card', 'enter' => $this->card()['hint'], ...('locales' === $this->card()['key'] ? ['d' => 'next default language'] : []), 'tab' => 'next view'],
-            'theme' === $this->view => ['←/→' => 'column', '↑/↓' => 'card', 'enter' => 'pick', 'm' => 'menu place', 'f' => 'search place', 'tab' => 'next view'],
-            'plan' === $this->view => ['tab' => 'next view'],
-            default => ['←/→' => 'column', '↑/↓' => 'card', 'plugins' === $this->view ? 'space' : 'enter' => 'plugins' === $this->view ? 'add / remove' : 'pick', 'tab' => 'next view'],
+            $this->filtering => ['type' => 'filter', 'enter' => 'done', 'esc' => 'clear'],
+            self::FOCUS_VIEWS === $this->focus => ['↑/↓' => 'move', 'enter' => 'open', '/' => 'filter', 'tab' => self::VIEWS[$this->view]],
+            'shop' === $this->view => ['arrows' => 'card', 'enter' => $this->card()['hint'], ...('locales' === $this->card()['key'] ? ['d' => 'next default language'] : []), 'tab' => 'views'],
+            'theme' === $this->view => ['←/→' => 'column', '↑/↓' => 'card', 'enter' => 'pick', 'm' => 'menu place', 'f' => 'search place', 'tab' => 'views'],
+            'plan' === $this->view => ['tab' => 'views'],
+            default => ['←/→' => 'column', '↑/↓' => 'card', 'plugins' === $this->view ? 'space' : 'enter' => 'plugins' === $this->view ? 'add / remove' : 'pick', 'tab' => 'views'],
         };
 
         $file = match (true) {
@@ -453,7 +578,7 @@ final class DevKitTui
             default => Draw::fg($this->file . '  ✔ saved', Draw::GREEN),
         };
 
-        $global = ['s' => 'save', 'a' => 'save & apply', ...($this->columns >= self::SIDEBAR_MIN_COLUMNS ? ['p' => $this->wide() ? 'hide plan' : 'show plan'] : []), '1-' . \count($this->views()) => 'views', 'q' => 'quit'];
+        $global = ['s' => 'save', 'a' => 'save & apply', ...($this->columns >= self::SIDEBAR_MIN_COLUMNS ? ['p' => $this->wide() ? 'hide plan' : 'show plan'] : []), 'q' => 'quit'];
 
         return [
             Draw::fit(Draw::fg($message[0], $message[1]), $width),

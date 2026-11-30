@@ -241,7 +241,7 @@ final readonly class DevKitTasks
                 ?string $snapshot = null,
                 #[AsOption(description: 'The size of the snapshot, as <columns>x<rows>')]
                 string $size = '160x44',
-                #[AsOption(description: 'Keys pressed before the snapshot, comma-separated: 1-5, up, down, left, right, enter, space, tab, or a character')]
+                #[AsOption(description: 'Keys pressed before the snapshot, comma-separated: up, down, left, right, enter, space, tab, esc, or a character')]
                 string $keys = '',
             ): int {
                 if (null === $snapshot && (!input()->isInteractive() || !stream_isatty(\STDIN) || !stream_isatty(\STDOUT))) {
