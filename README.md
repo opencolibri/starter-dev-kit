@@ -4,7 +4,7 @@ Castor tasks to build a local Sylius shop little by little. `starter.yaml` holds
 theme and header, name, locales, currencies, plugins), and `castor dev-kit:apply` changes only what differs from the
 running instance, showing what each step costs before it runs.
 
-Developed in the [colibri-starter](https://github.com/opencolibri/colibri-starter) monorepo (`src/DevKit`), split into
+Developed in the [starter](https://github.com/opencolibri/starter) monorepo (`src/DevKit`), split into
 the read-only [opencolibri/starter-dev-kit](https://github.com/opencolibri/starter-dev-kit) repository. See the
 [dev-kit section of the documentation](https://starter.opencolibri.org/docs/dev-kit/).
 

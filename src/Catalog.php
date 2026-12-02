@@ -20,7 +20,7 @@ use OpenColibri\Starter\Themes\Themes;
 final readonly class Catalog
 {
     /**
-     * Full-page homepage screenshots of the themes (docs/images of the colibri-starter checkout), when there.
+     * Full-page homepage screenshots of the themes (docs/images of the monorepo checkout), when there.
      */
     public const string SCREENSHOTS_DIR = 'docs/images';
 
