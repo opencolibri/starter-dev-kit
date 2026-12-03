@@ -148,9 +148,11 @@ final readonly class Boards
             $categories[$category][] = [
                 'value' => $name,
                 'section' => $category,
-                'row' => static fn(int $width): string => Draw::fit(($on ? Draw::fg('■', Draw::GREEN) : Draw::fg('□', Draw::DIM)) . ' ' . Draw::bold(Draw::fg($name, Draw::PINK)), 20)
+                // The license in a column of its own, so a long description never hides it.
+                'row' => static fn(int $width): string => Draw::fit(($on ? Draw::fg('■', Draw::GREEN) : Draw::fg('□', Draw::DIM)) . ' ' . Draw::bold(Draw::fg($name, Draw::PINK)), 25)
                     . Draw::fit($badge, 11)
-                    . Draw::fit(Draw::fg((string) $plugin['description'] . (null === ($plugin['license'] ?? null) ? '' : ' [' . $plugin['license'] . ']'), Draw::GRAY), $width - 31),
+                    . Draw::fit(Draw::fg((string) ($plugin['license'] ?? ''), Draw::DIM), 10)
+                    . Draw::fit(Draw::fg((string) $plugin['description'], Draw::GRAY), $width - 46),
             ];
         }
 
