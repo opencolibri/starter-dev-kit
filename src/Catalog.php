@@ -60,9 +60,10 @@ final readonly class Catalog
         $plugins = [];
         $removable = PluginTasks::removerNames();
         $categories = PluginTasks::categories();
+        $licenses = PluginTasks::licenses();
 
         foreach (PluginTasks::descriptions() as $name => $description) {
-            $plugins[] = ['name' => $name, 'description' => $description, 'removable' => \in_array($name, $removable, true), 'category' => $categories[$name] ?? null];
+            $plugins[] = ['name' => $name, 'description' => $description, 'license' => $licenses[$name] ?? null, 'removable' => \in_array($name, $removable, true), 'category' => $categories[$name] ?? null];
         }
 
         // By category, in the order of the documentation, then the plugins of none; by name in each.

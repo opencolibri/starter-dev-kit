@@ -150,7 +150,7 @@ final readonly class Boards
                 'section' => $category,
                 'row' => static fn(int $width): string => Draw::fit(($on ? Draw::fg('■', Draw::GREEN) : Draw::fg('□', Draw::DIM)) . ' ' . Draw::bold(Draw::fg($name, Draw::PINK)), 20)
                     . Draw::fit($badge, 11)
-                    . Draw::fit(Draw::fg((string) $plugin['description'], Draw::GRAY), $width - 31),
+                    . Draw::fit(Draw::fg((string) $plugin['description'] . (null === ($plugin['license'] ?? null) ? '' : ' [' . $plugin['license'] . ']'), Draw::GRAY), $width - 31),
             ];
         }
 
