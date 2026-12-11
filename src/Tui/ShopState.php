@@ -6,6 +6,7 @@ namespace OpenColibri\Starter\DevKit\Tui;
 
 use OpenColibri\Starter\DevKit\Manifest;
 use OpenColibri\Starter\DevKit\Plan;
+use OpenColibri\Starter\Plugins\PluginDependencies;
 use OpenColibri\Starter\Themes\HeaderLayout;
 
 /**
@@ -115,16 +116,17 @@ final class ShopState
     }
 
     /**
-     * Adds the plugin, or removes it.
+     * Adds the plugin with the plugins it requires, or removes it.
      *
      * @return string|null why the change is refused
      */
     public function toggle(string $plugin): ?string
     {
         $plugins = $this->plugins();
+        $dependencies = $this->dependencies();
 
         if (!\in_array($plugin, $plugins, true)) {
-            $plugins[] = $plugin;
+            $plugins = array_values(array_unique([...$plugins, ...$dependencies->withRequirements([$plugin])]));
             sort($plugins);
 
             return $this->set('plugins', $plugins);
@@ -134,7 +136,27 @@ final class ShopState
             return \sprintf('The dev-kit cannot remove %s: it has no remover.', $plugin);
         }
 
+        $dependents = $dependencies->dependents($plugin, $plugins);
+
+        if ([] !== $dependents) {
+            return \sprintf('%s requires %s: remove it first.', implode(', ', $dependents), $plugin);
+        }
+
         return $this->set('plugins', array_values(array_diff($plugins, [$plugin])));
+    }
+
+    /**
+     * The plugins each plugin of the catalog requires.
+     */
+    private function dependencies(): PluginDependencies
+    {
+        $requirements = [];
+
+        foreach ($this->catalog['plugins'] as $plugin) {
+            $requirements[(string) $plugin['name']] = array_values(array_map(strval(...), (array) ($plugin['requires'] ?? [])));
+        }
+
+        return new PluginDependencies($requirements);
     }
 
     /**
@@ -189,7 +211,7 @@ final class ShopState
 
         $errors = ($this->validate)($manifest);
 
-        return [$errors, [] === $errors ? Plan::between($this->current, $manifest, $this->removablePlugins) : null];
+        return [$errors, [] === $errors ? Plan::between($this->current, $manifest, $this->removablePlugins, $this->dependencies()->all()) : null];
     }
 
     /**

@@ -95,6 +95,21 @@ final class ShopStateTest extends TestCase
         static::assertSame(['refund'], $state->plugins());
     }
 
+    public function testAPluginIsAddedWithTheOnesItRequiresAndTheyStayWhileItDoes(): void
+    {
+        $catalog = self::catalog();
+        $catalog['plugins'][] = ['name' => 'pickup_point', 'description' => 'Pickup points', 'requires' => []];
+        $catalog['plugins'][] = ['name' => 'mondial_relay', 'description' => 'Mondial Relay', 'requires' => ['pickup_point']];
+        $state = new ShopState(new Manifest(plugins: ['refund']), new Manifest(plugins: ['refund']), static fn(Manifest $manifest): array => [], $catalog, ['pickup_point', 'mondial_relay']);
+
+        static::assertNull($state->toggle('mondial_relay'));
+        static::assertSame(['mondial_relay', 'pickup_point', 'refund'], $state->plugins());
+        static::assertSame('mondial_relay requires pickup_point: remove it first.', $state->toggle('pickup_point'));
+        static::assertNull($state->toggle('mondial_relay'));
+        static::assertNull($state->toggle('pickup_point'));
+        static::assertSame(['refund'], $state->plugins());
+    }
+
     public function testUnmanagedPluginsKeepWhatTheShopHas(): void
     {
         $state = self::state(new Manifest());

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace OpenColibri\Starter\DevKit;
 
+use OpenColibri\Starter\Plugins\PluginDependencies;
+
 /**
  * The steps that bring the instance from its current state to the wanted one, in the order they run.
  *
@@ -23,11 +25,13 @@ final readonly class Plan
     ) {}
 
     /**
-     * @param list<string> $removablePlugins the plugins sylius:plugin:remove knows how to remove
+     * @param list<string>                $removablePlugins the plugins sylius:plugin:remove knows how to remove
+     * @param array<string, list<string>> $requirements     the plugins each plugin requires (PluginTasks::requirements()):
+     *                                                      the wanted plugins come with them
      */
-    public static function between(Manifest $current, Manifest $wanted, array $removablePlugins = []): self
+    public static function between(Manifest $current, Manifest $wanted, array $removablePlugins = [], array $requirements = []): self
     {
-        $steps = self::plugins($current, $wanted, $removablePlugins);
+        $steps = self::plugins($current, $wanted, $removablePlugins, new PluginDependencies($requirements));
 
         $datasetChanges = null !== $wanted->dataset && $wanted->dataset !== $current->dataset;
         // The Sylius fixtures purge the database, channel settings included: set them again afterwards.
@@ -72,15 +76,17 @@ final readonly class Plan
      *
      * @return list<Step>
      */
-    private static function plugins(Manifest $current, Manifest $wanted, array $removablePlugins): array
+    private static function plugins(Manifest $current, Manifest $wanted, array $removablePlugins, PluginDependencies $dependencies): array
     {
         if (null === $wanted->plugins) {
             return [];
         }
 
         $installed = $current->plugins ?? [];
-        $add = array_values(array_diff($wanted->plugins, $installed));
-        $remove = array_values(array_diff($installed, $wanted->plugins));
+        // A plugin the wanted ones require is wanted too, listed or not, so it is installed first and never removed.
+        $wantedPlugins = $dependencies->withRequirements($wanted->plugins);
+        $add = array_values(array_diff($wantedPlugins, $installed));
+        $remove = $dependencies->removalOrder(array_values(array_diff($installed, $wantedPlugins)));
         $kept = array_values(array_diff($remove, $removablePlugins));
 
         if ([] !== $kept) {
@@ -97,9 +103,13 @@ final readonly class Plan
         }
 
         if ([] !== $add) {
-            $steps[] = new Step('plugins', \sprintf('Install %s', implode(', ', $add)), Step::COST_HEAVY, ['sylius:plugin:add', ...$add], [
-                'Composer, configuration, migrations and an asset build',
-            ]);
+            $details = ['Composer, configuration, migrations and an asset build'];
+
+            foreach (array_diff($add, $wanted->plugins) as $plugin) {
+                $details[] = \sprintf('%s: required by %s', $plugin, implode(', ', $dependencies->dependents($plugin, $wanted->plugins)));
+            }
+
+            $steps[] = new Step('plugins', \sprintf('Install %s', implode(', ', $add)), Step::COST_HEAVY, ['sylius:plugin:add', ...$add], $details);
         }
 
         return $steps;

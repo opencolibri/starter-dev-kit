@@ -154,7 +154,7 @@ final readonly class DevKitTasks
                     }
 
                     $state = new InstanceState($this->app);
-                    $plan = Plan::between($state->read(), $wanted, PluginTasks::removerNames());
+                    $plan = Plan::between($state->read(), $wanted, PluginTasks::removerNames(), PluginTasks::requirements());
                 } catch (\InvalidArgumentException|\JsonException $exception) {
                     return $fail([$exception->getMessage()]);
                 }

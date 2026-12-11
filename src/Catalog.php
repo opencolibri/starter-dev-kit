@@ -15,7 +15,7 @@ use OpenColibri\Starter\Themes\Themes;
 
 /**
  * What a manifest can pick, for the dev-kit interface: the themes by category, with their thumbnails and header
- * placements, the datasets with their preview, the plugins by category with their description.
+ * placements, the datasets with their preview, the plugins by category with their description and the plugins they require.
  */
 final readonly class Catalog
 {
@@ -61,9 +61,10 @@ final readonly class Catalog
         $removable = PluginTasks::removerNames();
         $categories = PluginTasks::categories();
         $licenses = PluginTasks::licenses();
+        $requirements = PluginTasks::requirements();
 
         foreach (PluginTasks::descriptions() as $name => $description) {
-            $plugins[] = ['name' => $name, 'description' => $description, 'license' => $licenses[$name] ?? null, 'removable' => \in_array($name, $removable, true), 'category' => $categories[$name] ?? null];
+            $plugins[] = ['name' => $name, 'description' => $description, 'license' => $licenses[$name] ?? null, 'removable' => \in_array($name, $removable, true), 'requires' => $requirements[$name] ?? [], 'category' => $categories[$name] ?? null];
         }
 
         // By category, in the order of the documentation, then the plugins of none; by name in each.

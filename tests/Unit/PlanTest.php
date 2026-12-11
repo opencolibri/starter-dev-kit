@@ -104,6 +104,28 @@ final class PlanTest extends TestCase
         static::assertTrue($plan->isDestructive());
     }
 
+    public function testTheWantedPluginsComeWithTheOnesTheyRequire(): void
+    {
+        $requirements = ['pickup_point' => [], 'mondial_relay' => ['pickup_point'], 'refund' => []];
+        $plan = Plan::between($this->current, new Manifest(plugins: ['refund', 'mondial_relay']), requirements: $requirements);
+
+        static::assertSame([['sylius:plugin:add', 'pickup_point', 'mondial_relay']], self::commands($plan));
+        static::assertContains('pickup_point: required by mondial_relay', $plan->steps[0]->details);
+
+        // Once installed, the required plugin the manifest does not list stays.
+        $installed = new Manifest(plugins: ['refund', 'pickup_point', 'mondial_relay']);
+        static::assertTrue(Plan::between($installed, new Manifest(plugins: ['refund', 'mondial_relay']), ['pickup_point', 'mondial_relay'], $requirements)->isEmpty());
+    }
+
+    public function testThePluginsThatRequireOthersAreRemovedFirst(): void
+    {
+        $requirements = ['pickup_point' => [], 'mondial_relay' => ['pickup_point'], 'refund' => []];
+        $installed = new Manifest(plugins: ['refund', 'pickup_point', 'mondial_relay']);
+        $plan = Plan::between($installed, new Manifest(plugins: ['refund']), ['pickup_point', 'mondial_relay'], $requirements);
+
+        static::assertSame([['sylius:plugin:remove', 'mondial_relay', 'pickup_point']], self::commands($plan));
+    }
+
     public function testAPluginWithoutRemoverCannotBeDropped(): void
     {
         $this->expectExceptionMessage('No remover for refund');
