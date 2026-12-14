@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace OpenColibri\Starter\DevKit;
 
+use Castor\Exception\ProblemException;
 use OpenColibri\Starter\Core\App;
 use OpenColibri\Starter\Core\Util\ConsoleCommand;
 use OpenColibri\Starter\Core\Util\Docker;
+use Symfony\Component\Process\Process;
 
+use function Castor\context;
 use function Castor\with;
 
 /**
@@ -82,7 +85,17 @@ final readonly class Channel
             $command .= ' --' . $option . '=' . escapeshellarg($value);
         }
 
-        $output = with(fn(): string => Docker::run($this->app, $command)->getOutput(), quiet: true);
+        // with() starts from a blank context unless given one: the current one keeps the compose project of the stack.
+        $process = with(fn(): Process => Docker::run($this->app, $command), quiet: true, allowFailure: true, context: context());
+
+        if (!$process->isSuccessful()) {
+            // The error of the command (no channel, several channels…), without the frame Symfony draws around it.
+            $error = trim((string) preg_replace('/\s+/', ' ', $process->getErrorOutput() . ' ' . $process->getOutput()));
+
+            throw new ProblemException(\sprintf('Unable to read the %s channel: %s', $this->code ?? 'default', '' !== $error ? $error : 'the command failed.'));
+        }
+
+        $output = $process->getOutput();
 
         // The JSON is the last line: Symfony may print deprecation notices before it.
         foreach (array_reverse(explode("\n", trim($output))) as $line) {
@@ -104,6 +117,6 @@ final readonly class Channel
         }
 
         // A new command class: the autoloader and the container (built once in prod) must see it.
-        with(fn() => Docker::run($this->app, 'composer dump-autoload -q && php bin/console cache:clear -n'), quiet: true);
+        with(fn(): Process => Docker::run($this->app, 'composer dump-autoload -q && php bin/console cache:clear -n'), quiet: true, context: context());
     }
 }
