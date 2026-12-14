@@ -211,7 +211,15 @@ final class ShopState
 
         $errors = ($this->validate)($manifest);
 
-        return [$errors, [] === $errors ? Plan::between($this->current, $manifest, $this->removablePlugins, $this->dependencies()->all()) : null];
+        if ([] !== $errors) {
+            return [$errors, null];
+        }
+
+        try {
+            return [[], Plan::between($this->current, $manifest, $this->removablePlugins, $this->dependencies()->all())];
+        } catch (\InvalidArgumentException $exception) {
+            return [[$exception->getMessage()], null];
+        }
     }
 
     /**

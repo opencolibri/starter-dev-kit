@@ -20,13 +20,17 @@ use function Castor\fs;
  */
 final readonly class InstanceState
 {
+    /**
+     * @param string|null $channel the channel dev-kit shapes (shop.channel of the manifest), see Channel
+     */
     public function __construct(
         private App $app,
+        private ?string $channel = null,
     ) {}
 
     public function read(): Manifest
     {
-        $channel = (new Channel($this->app))->read();
+        $channel = (new Channel($this->app, $this->channel))->read();
         // A theme setup that stopped halfway has already written its hooks: the theme is unknown until it succeeds.
         $header = $this->themePending() ? null : HeaderLayout::read(HeaderLayout::hooksFileOf($this->app));
 
@@ -40,6 +44,8 @@ final readonly class InstanceState
             locales: $channel['locales'],
             currencies: $channel['currencies'],
             plugins: $this->installedPlugins(),
+            // Only the channel the manifest names: the default one (WEB_STORE, or the only channel) stays implicit.
+            channel: $this->channel,
         );
     }
 

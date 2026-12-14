@@ -24,10 +24,13 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  */
 #[AsCommand(
     name: 'sylius:dev-kit:channel',
-    description: 'Print the name, locales and currencies of a channel as JSON, or change them',
+    description: 'Print the code, name, locales and currencies of a channel as JSON, or change them',
 )]
 final class DevKitChannelCommand extends Command
 {
+    /** The channel of the starter fixtures, picked when no code is given and the shop has it. */
+    private const string DEFAULT_CODE = 'WEB_STORE';
+
     /** Locales and currencies created in this run, not flushed yet: the repositories cannot find them. */
     /** @var array{locale?: array<string, LocaleInterface>, currency?: array<string, CurrencyInterface>} */
     private array $created = [];
@@ -58,7 +61,7 @@ final class DevKitChannelCommand extends Command
     protected function configure(): void
     {
         $this
-            ->addArgument('code', InputArgument::REQUIRED, 'Channel code (e.g. WEB_STORE)')
+            ->addArgument('code', InputArgument::OPTIONAL, 'Channel code; by default WEB_STORE, or the only channel of the shop')
             ->addOption('name', null, InputOption::VALUE_REQUIRED, 'New name of the channel')
             ->addOption('locales', null, InputOption::VALUE_REQUIRED, 'Enabled locales, comma-separated, replacing the current ones')
             ->addOption('default-locale', null, InputOption::VALUE_REQUIRED, 'Default locale')
@@ -68,11 +71,13 @@ final class DevKitChannelCommand extends Command
 
     protected function execute(InputInterface $input, OutputInterface $output): int
     {
-        $code = (string) $input->getArgument('code');
-        $channel = $this->channelRepository->findOneByCode($code);
+        $code = $input->getArgument('code');
+        $channel = null !== $code ? $this->channelRepository->findOneByCode((string) $code) : $this->defaultChannel();
 
         if (!$channel instanceof ChannelInterface) {
-            $output->writeln(\sprintf('<error>The %s channel was not found: load the fixtures first.</error>', $code));
+            $output->writeln(null !== $code
+                ? \sprintf('<error>The %s channel was not found: load the fixtures first.</error>', (string) $code)
+                : \sprintf('<error>%s</error>', $this->noDefaultChannel()));
 
             return Command::FAILURE;
         }
@@ -114,6 +119,7 @@ final class DevKitChannelCommand extends Command
         sort($currencies);
 
         $output->writeln(json_encode([
+            'code' => $channel->getCode(),
             'name' => $channel->getName(),
             'locale' => $channel->getDefaultLocale()?->getCode(),
             'locales' => array_values($locales),
@@ -121,6 +127,35 @@ final class DevKitChannelCommand extends Command
         ], \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_UNICODE));
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * The channel of the starter fixtures, or else the only channel of the shop.
+     */
+    private function defaultChannel(): ?ChannelInterface
+    {
+        $channel = $this->channelRepository->findOneByCode(self::DEFAULT_CODE);
+
+        if ($channel instanceof ChannelInterface) {
+            return $channel;
+        }
+
+        $channels = $this->channelRepository->findAll();
+
+        return 1 === \count($channels) && $channels[0] instanceof ChannelInterface ? $channels[0] : null;
+    }
+
+    private function noDefaultChannel(): string
+    {
+        $codes = array_map(static fn(ChannelInterface $channel): string => (string) $channel->getCode(), $this->channelRepository->findAll());
+
+        if ([] === $codes) {
+            return 'The shop has no channel: load the fixtures first.';
+        }
+
+        sort($codes);
+
+        return \sprintf('The shop has several channels (%s): name the one to use with "shop.channel" in starter.yaml.', implode(', ', $codes));
     }
 
     private function locale(string $code): LocaleInterface

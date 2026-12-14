@@ -17,6 +17,7 @@ final class ManifestTest extends TestCase
         $manifest = Manifest::fromArray(Yaml::parse(<<<'YAML'
             shop:
               name: 'Maison Roastery'
+              channel: MAISON
             dataset: roastery
             theme:
               name: roastery
@@ -29,6 +30,7 @@ final class ManifestTest extends TestCase
             YAML));
 
         static::assertSame('Maison Roastery', $manifest->name);
+        static::assertSame('MAISON', $manifest->channel);
         static::assertSame('roastery', $manifest->dataset);
         static::assertSame('roastery', $manifest->theme);
         static::assertSame('below', $manifest->menu);
@@ -58,9 +60,16 @@ final class ManifestTest extends TestCase
 
     public function testItRoundTripsThroughYaml(): void
     {
-        $manifest = new Manifest(name: "L'atelier", dataset: 'teahouse', theme: 'teahouse', menu: 'bar', locale: 'en_US', locales: ['en_US'], currencies: ['GBP'], plugins: []);
+        $manifest = new Manifest(name: "L'atelier", dataset: 'teahouse', theme: 'teahouse', menu: 'bar', locale: 'en_US', locales: ['en_US'], currencies: ['GBP'], plugins: [], channel: 'ATELIER');
 
         static::assertEquals($manifest, Manifest::fromArray(Yaml::parse($manifest->toYaml())));
+    }
+
+    public function testItRejectsAChannelThatIsNotACode(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+
+        Manifest::fromArray(['shop' => ['channel' => "WEB'STORE"]]);
     }
 
     public function testTheDefaultLocaleMustBeEnabled(): void

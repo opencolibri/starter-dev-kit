@@ -67,6 +67,31 @@ final class PlanTest extends TestCase
         static::assertSame([['dev-kit:channel', '--name=Maison', '--locales=fr_FR,en_US', '--default-locale=fr_FR', '--currencies=EUR,USD']], self::commands($plan));
     }
 
+    public function testTheChannelStepNamesTheChannelOfTheManifest(): void
+    {
+        $plan = Plan::between($this->current, new Manifest(name: 'Maison', channel: 'MAISON'));
+
+        static::assertSame([['dev-kit:channel', '--channel=MAISON', '--name=Maison']], self::commands($plan));
+    }
+
+    public function testADatasetLoadsIntoTheChannelOfTheStarterFixturesOnly(): void
+    {
+        static::assertSame(
+            [['sylius:dataset:load', 'roastery', '--channel=WEB_STORE']],
+            self::commands(Plan::between($this->current, new Manifest(dataset: 'roastery', channel: 'WEB_STORE'))),
+        );
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessage('this shop uses MAISON');
+
+        Plan::between($this->current, new Manifest(dataset: 'roastery', channel: 'MAISON'));
+    }
+
+    public function testTheSyliusDemoDataLoadWhateverTheChannel(): void
+    {
+        static::assertSame([['sylius:fixtures']], self::commands(Plan::between($this->current, new Manifest(dataset: 'sylius', channel: 'MAISON'))));
+    }
+
     public function testLocalesAreComparedAsASet(): void
     {
         $current = new Manifest(locales: ['en_US', 'fr_FR']);

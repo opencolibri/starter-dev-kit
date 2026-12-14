@@ -24,6 +24,8 @@ final readonly class Manifest
      * @param list<string>|null $locales    the locales of the channel
      * @param list<string>|null $currencies the currencies of the channel, the base one first
      * @param list<string>|null $plugins    the plugins installed by sylius:plugin:add
+     * @param string|null       $channel    the code of the channel dev-kit shapes: by default WEB_STORE, or the only
+     *                                      channel of the shop
      */
     public function __construct(
         public ?string $name = null,
@@ -35,6 +37,7 @@ final readonly class Manifest
         public ?array $locales = null,
         public ?array $currencies = null,
         public ?array $plugins = null,
+        public ?string $channel = null,
     ) {
         foreach ($locales ?? [] as $code) {
             self::assertLocale($code);
@@ -60,6 +63,10 @@ final readonly class Manifest
             if (!preg_match('/^[A-Z]{3}$/', $code)) {
                 throw new \InvalidArgumentException(\sprintf('Invalid currency "%s": use an ISO 4217 code such as EUR.', $code));
             }
+        }
+
+        if (null !== $channel && !preg_match('/^[A-Za-z0-9_-]+$/', $channel)) {
+            throw new \InvalidArgumentException(\sprintf('Invalid channel "%s": use the code of a channel, such as WEB_STORE.', $channel));
         }
 
         if (null !== $name && '' === trim($name)) {
@@ -105,6 +112,7 @@ final readonly class Manifest
             locales: self::list($locales, 'enabled'),
             currencies: self::list($data, 'currencies'),
             plugins: self::list($data, 'plugins'),
+            channel: self::string($shop, 'channel'),
         );
     }
 
@@ -117,8 +125,10 @@ final readonly class Manifest
         $theme = array_filter(['name' => $this->theme, 'header' => [] === $header ? null : $header], static fn(mixed $value): bool => null !== $value);
         $locales = array_filter(['default' => $this->locale, 'enabled' => $this->locales], static fn(mixed $value): bool => null !== $value);
 
+        $shop = array_filter(['name' => $this->name, 'channel' => $this->channel], static fn(?string $value): bool => null !== $value);
+
         return array_filter([
-            'shop' => null === $this->name ? null : ['name' => $this->name],
+            'shop' => [] === $shop ? null : $shop,
             'dataset' => $this->dataset,
             'theme' => [] === $theme ? null : $theme,
             'locales' => [] === $locales ? null : $locales,

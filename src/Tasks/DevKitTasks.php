@@ -26,6 +26,7 @@ use OpenColibri\Starter\Themes\HeaderLayout;
 use OpenColibri\Starter\Themes\Themes;
 
 use function Castor\context;
+use function Castor\Docker\is_compose_generation_enabled;
 use function Castor\fs;
 use function Castor\input;
 use function Castor\io;
@@ -58,7 +59,7 @@ final readonly class DevKitTasks
                 #[AsOption(description: 'Output format: "yaml" or "json"')]
                 string $format = 'yaml',
             ): int {
-                $state = (new InstanceState($this->app))->read();
+                $state = (new InstanceState($this->app, self::channelOf(self::MANIFEST)))->read();
 
                 if ('json' === $format) {
                     io()->writeln(json_encode($state->toArray(), \JSON_THROW_ON_ERROR | \JSON_UNESCAPED_SLASHES | \JSON_UNESCAPED_UNICODE));
@@ -89,7 +90,7 @@ final readonly class DevKitTasks
                 if (is_file($file) && !$force) {
                     io()->note(\sprintf('%s already exists: kept (--force to write it again).', $file));
                 } else {
-                    fs()->dumpFile($file, (new InstanceState($this->app))->read()->toYaml());
+                    fs()->dumpFile($file, (new InstanceState($this->app, self::channelOf($file)))->read()->toYaml());
                     io()->success(\sprintf('%s describes the shop as it runs now. Edit it, then run "castor dev-kit:apply".', $file));
                 }
 
@@ -99,6 +100,13 @@ final readonly class DevKitTasks
 
                 if (is_dir(DevKitAdminInstaller::DIRECTORY)) {
                     io()->note(\sprintf('The dev-kit admin is already installed in %s/.', DevKitAdminInstaller::DIRECTORY));
+
+                    return 0;
+                }
+
+                if (!is_compose_generation_enabled()) {
+                    // A service of the stack castor-php/docker generates: not on a stack another tool manages.
+                    io()->note('The dev-kit admin is a service of the Docker stack castor-php/docker generates, and this project uses its own ("generate_compose_files" is false): use the dev-kit from the command line (dev-kit:apply, dev-kit:tui).');
 
                     return 0;
                 }
@@ -153,7 +161,7 @@ final readonly class DevKitTasks
                         return $fail($errors);
                     }
 
-                    $state = new InstanceState($this->app);
+                    $state = new InstanceState($this->app, $wanted->channel);
                     $plan = Plan::between($state->read(), $wanted, PluginTasks::removerNames(), PluginTasks::requirements());
                 } catch (\InvalidArgumentException|\JsonException $exception) {
                     return $fail([$exception->getMessage()]);
@@ -253,7 +261,7 @@ final readonly class DevKitTasks
                 io()->writeln('Reading the local shop…');
 
                 try {
-                    $current = (new InstanceState($this->app))->read();
+                    $current = (new InstanceState($this->app, self::channelOf($file)))->read();
                     $wanted = is_file($file) ? Manifest::fromFile($file) : $current;
                 } catch (\InvalidArgumentException $exception) {
                     io()->error($exception->getMessage());
@@ -314,8 +322,10 @@ final readonly class DevKitTasks
         ];
 
         yield [
-            'task' => new AsTask('channel', 'dev-kit', 'Change the name, locales and currencies of the default channel'),
+            'task' => new AsTask('channel', 'dev-kit', 'Change the name, locales and currencies of the channel'),
             'function' => function (
+                #[AsOption(description: 'The code of the channel (by default WEB_STORE, or the only channel of the shop)')]
+                ?string $channel = null,
                 #[AsOption(description: 'The shop name')]
                 ?string $name = null,
                 #[AsOption(description: 'The enabled locales, comma-separated (replaces the current ones)')]
@@ -327,14 +337,30 @@ final readonly class DevKitTasks
             ): int {
                 $split = static fn(?string $codes): ?array => null === $codes ? null : array_values(array_filter(array_map('trim', explode(',', $codes))));
 
-                (new Channel($this->app))->update($name, $split($locales), $defaultLocale, $split($currencies));
+                (new Channel($this->app, $channel))->update($name, $split($locales), $defaultLocale, $split($currencies));
                 // The channel, its locales and currencies are cached by the shop.
                 Symfony::cacheClear($this->app);
-                io()->success(\sprintf('The %s channel is updated.', Channel::CODE));
+                io()->success(null === $channel ? 'The channel is updated.' : \sprintf('The %s channel is updated.', $channel));
 
                 return 0;
             },
         ];
+    }
+
+    /**
+     * The channel the manifest names (shop.channel), null when it names none or cannot be read.
+     */
+    private static function channelOf(string $file): ?string
+    {
+        if (!is_file($file)) {
+            return null;
+        }
+
+        try {
+            return Manifest::fromFile($file)->channel;
+        } catch (\InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**

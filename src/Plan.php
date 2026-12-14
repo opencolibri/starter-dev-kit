@@ -28,12 +28,22 @@ final readonly class Plan
      * @param list<string>                $removablePlugins the plugins sylius:plugin:remove knows how to remove
      * @param array<string, list<string>> $requirements     the plugins each plugin requires (PluginTasks::requirements()):
      *                                                      the wanted plugins come with them
+     *
+     * @throws \InvalidArgumentException when the manifest loads a dataset into a channel other than WEB_STORE
      */
     public static function between(Manifest $current, Manifest $wanted, array $removablePlugins = [], array $requirements = []): self
     {
         $steps = self::plugins($current, $wanted, $removablePlugins, new PluginDependencies($requirements));
 
         $datasetChanges = null !== $wanted->dataset && $wanted->dataset !== $current->dataset;
+        $channel = $wanted->channel ?? $current->channel;
+
+        // A dataset goes into the channel of the starter fixtures: into another one the manifest names, such as the
+        // channel of a project of its own, sylius:dataset:load would make a demo channel of it (its own hostname,
+        // removed with its catalog).
+        if ($datasetChanges && Manifest::SYLIUS_FIXTURES !== $wanted->dataset && null !== $channel && Channel::DEFAULT_CODE !== $channel) {
+            throw new \InvalidArgumentException(\sprintf('The datasets load into the %s channel of the starter fixtures, and this shop uses %s: remove "dataset" from the manifest.', Channel::DEFAULT_CODE, $channel));
+        }
         // The Sylius fixtures purge the database, channel settings included: set them again afterwards.
         $resets = $datasetChanges && Manifest::SYLIUS_FIXTURES === $wanted->dataset;
 
@@ -52,7 +62,7 @@ final readonly class Plan
         }
 
         if ($datasetChanges && !$resets) {
-            $steps[] = new Step('dataset', \sprintf('Load the %s dataset', $wanted->dataset), Step::COST_SHORT, ['sylius:dataset:load', (string) $wanted->dataset, '--channel=WEB_STORE'], [
+            $steps[] = new Step('dataset', \sprintf('Load the %s dataset', $wanted->dataset), Step::COST_SHORT, ['sylius:dataset:load', (string) $wanted->dataset, '--channel=' . Channel::DEFAULT_CODE], [
                 null === $current->dataset ? 'Replaces the catalog of the default channel' : \sprintf('Replaces the %s catalog', $current->dataset),
                 'Orders and customers are kept',
             ]);
@@ -117,7 +127,7 @@ final readonly class Plan
 
     private static function channel(Manifest $current, Manifest $wanted): ?Step
     {
-        $command = ['dev-kit:channel'];
+        $command = null === $wanted->channel ? ['dev-kit:channel'] : ['dev-kit:channel', '--channel=' . $wanted->channel];
         $details = [];
 
         if (null !== $wanted->name && $wanted->name !== $current->name) {
