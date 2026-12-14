@@ -52,7 +52,7 @@ final readonly class Plan
         }
 
         if ($datasetChanges && !$resets) {
-            $steps[] = new Step('dataset', \sprintf('Load the %s dataset', $wanted->dataset), Step::COST_SHORT, ['sylius:dataset:load', (string) $wanted->dataset], [
+            $steps[] = new Step('dataset', \sprintf('Load the %s dataset', $wanted->dataset), Step::COST_SHORT, ['sylius:dataset:load', (string) $wanted->dataset, '--channel=WEB_STORE'], [
                 null === $current->dataset ? 'Replaces the catalog of the default channel' : \sprintf('Replaces the %s catalog', $current->dataset),
                 'Orders and customers are kept',
             ]);
